@@ -2590,7 +2590,21 @@ function ensureHoreca(){if(S.horecaV1)return;if(VAULT.on&&!VAULT.key)return;
       Object.keys(S.rules||{}).forEach(k=>{if(S.rules[k]==='c:'+o.id)S.rules[k]='c:'+main.id});
       S.cats=S.cats.filter(c=>c!==o)});
     S.horecaV1=true;mark('main',...ks)}else{S.horecaV1=true;markMain()}}
-function ensureP20(){if(VAULT.on&&!VAULT.key)return;let ch=false;if(!S.p20V1){S.p20V1=true;ch=true}if(!S.periodV2){S.periodV2=true;ch=true}if(!S.periodV3){S.periodV3=true;ch=true;S.settings.pstart='d:23';toast('Periode loopt nu van de 23e t/m de 22e')}if(ch){markMain();render()}}
+/* herstel 14 dec: transacties die naar dubbele standaardcategorieën wezen terugzetten op de echte categorie (op naam) */
+let REP_BUSY=false;
+async function repairDec14(){if(REP_BUSY||S.repair1214||!SB.hid||!SB.c||!MAIN_OK)return;if(VAULT.on&&!VAULT.key)return;REP_BUSY=true;
+  try{const {data:b,error}=await SB.c.from('backups').select('data').eq('id','c3af7348-fa10-4679-8b44-686201e25873').maybeSingle();if(error)throw error;
+    if(b&&b.data&&b.data.main){let m=b.data.main;if(m.enc)m=await vDec(m);
+      const nm=x=>String(x||'').trim().toLowerCase(),have=new Set(S.cats.map(c=>c.id)),byName={};S.cats.forEach(c=>{const k=nm(c.name);if(!byName[k])byName[k]=c.id});
+      const map={};(m.cats||[]).forEach(c=>{if(!have.has(c.id)&&byName[nm(c.name)])map[c.id]=byName[nm(c.name)]});
+      let n=0;const keys=new Set();
+      Object.keys(TX).forEach(mo=>(TX[mo]||[]).forEach(t=>{let ch=false;if(t.cat&&map[t.cat]){t.cat=map[t.cat];ch=true}
+        if(Array.isArray(t.splits))t.splits.forEach(x=>{if(x.cat&&map[x.cat]){x.cat=map[x.cat];ch=true}});
+        if(ch){n++;keys.add('tx-'+mo);if(t.review&&t.cat&&have.has(t.cat))delete t.review}}));
+      if(S.rules)Object.keys(S.rules).forEach(k=>{const v=S.rules[k];if(typeof v==='string'&&v.startsWith('c:')&&map[v.slice(2)])S.rules[k]='c:'+map[v.slice(2)]});
+      if(keys.size)mark(...keys);if(n)toast(n+' transacties weer in de juiste categorie')}
+    S.repair1214=true;markMain();render()}catch(e){console.error('herstel',e)}finally{REP_BUSY=false}}
+function ensureP20(){setTimeout(()=>repairDec14(),1500);if(VAULT.on&&!VAULT.key)return;let ch=false;if(!S.p20V1){S.p20V1=true;ch=true}if(!S.periodV2){S.periodV2=true;ch=true}if(!S.periodV3){S.periodV3=true;ch=true;S.settings.pstart='d:23';toast('Periode loopt nu van de 23e t/m de 22e')}if(ch){markMain();render()}}
 function ensureBelasting(){if(S.belastingV1)return;if(VAULT.on&&!VAULT.key)return;
   if(!S.cats.some(c=>(c.kind||'uit')==='uit'&&/^belasting(en)?$/i.test(c.name))){S.cats.push({id:uid(),name:'Belasting',icon:'🧾',budget:0,kind:'uit'});toast('Categorie Belasting toegevoegd')}
   S.belastingV1=true;markMain()}
@@ -2720,7 +2734,7 @@ const CNT={};function countUp(){if(window.matchMedia&&matchMedia('(prefers-reduc
 function hideSplash(){const sp=$('splash');if(sp&&!sp.classList.contains('out')){sp.classList.add('out');setTimeout(()=>sp.remove(),400)}}
 setTimeout(hideSplash,2500);
 /* ---------- updates ---------- */
-const APP_VN='11.9.1';const UPD_URL='https://raw.githubusercontent.com/thijsgame18-ui/stuiver/main/version.json';let UPD=null,updLast=0,updBusy=false;
+const APP_VN='11.9.2';const UPD_URL='https://raw.githubusercontent.com/thijsgame18-ui/stuiver/main/version.json';let UPD=null,updLast=0,updBusy=false;
 function myVC(){try{return window.Android&&Android.versionCode?Android.versionCode():0}catch(e){return 0}}
 async function checkUpdate(force){const vc=myVC();if(!vc)return;if(!force&&Date.now()-updLast<30*60e3)return;updLast=Date.now();
   try{const r=await fetch(UPD_URL+'?t='+Date.now(),{cache:'no-store'});if(!r.ok)return;const j=await r.json();
