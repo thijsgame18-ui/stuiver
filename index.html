@@ -2292,12 +2292,17 @@ function showVaultUnlock(msg){$('auth').classList.add('on');authMode='vault';
       <button class="outline" style="width:100%;margin-top:10px" onclick="vUnlock(true)">Openen met herstelcode</button></details>
     <div class="err" id="aErr">${msg||''}</div></div><button class="ghost" style="width:100%" onclick="doLogout()">Uitloggen</button>`}
 async function vUnlock(useRc){const d=VAULT.doc;if(!d)return;const b=$('vBtn');if(b){b.disabled=true;b.textContent='Openen…'}
-  try{let raw;if(useRc){const rc=val('vRc').toUpperCase().replace(/[^A-Z0-9]/g,'');raw=await vUnwrap(d.wr,await vKek(rc,b64d(d.salt),d.iterR||100000))}
-    else raw=await vUnwrap(d.wp,await vKek($('vPw').value,b64d(d.salt),d.iter));
-    VAULT.key=await vImport(raw);try{localStorage.setItem(vCacheKey(),b64e(raw))}catch(e){}
-    $('auth').classList.remove('on');toast('Ontgrendeld');await sbPull();ensureCatsV2();ensureImpWipe();ensureHoreca();ensureBelasting();ensureRulesReset();ensurePeriodV1();mergeDupCats();ensureInternalV1();ensureDesignV2();ensureP20();flush();
-    if(useRc)setTimeout(()=>openVaultPw(true),400)}
-  catch(e){if(b){b.disabled=false;b.textContent='Openen'}$('aErr').textContent=useRc?'Deze herstelcode klopt niet.':'Dit kluiswachtwoord klopt niet.'}}
+  let raw=null;
+  if(useRc){const rc=val('vRc').toUpperCase().replace(/[^A-Z0-9]/g,'');try{raw=await vUnwrap(d.wr,await vKek(rc,b64d(d.salt),d.iterR||100000))}catch(e){}}
+  else{const pw=$('vPw').value;const t=pw.trim(),lo=x=>x.replace(/^./,c=>c.toLowerCase()),up=x=>x.replace(/^./,c=>c.toUpperCase());for(const cand of [...new Set([pw,t,lo(pw),lo(t),up(pw),up(t)])]){if(!cand)continue;try{raw=await vUnwrap(d.wp,await vKek(cand,b64d(d.salt),d.iter));break}catch(e){}}}
+  if(!raw){if(b){b.disabled=false;b.textContent='Openen'}$('aErr').textContent=useRc?'Deze herstelcode klopt niet.':'Dit kluiswachtwoord klopt niet. Let op hoofdletters en spaties, of gebruik je herstelcode.';return}
+  try{VAULT.key=await vImport(raw);try{localStorage.setItem(vCacheKey(),b64e(raw))}catch(e){}$('auth').classList.remove('on');toast('Ontgrendeld')}
+  catch(e){if(b){b.disabled=false;b.textContent='Openen'}$('aErr').textContent='Openen lukte niet: '+(e.message||e);return}
+  // wat hierna komt mag nooit als "verkeerd wachtwoord" eindigen
+  try{await sbPull()}catch(e){console.error(e)}
+  for(const f of [ensureCatsV2,ensureImpWipe,ensureHoreca,ensureBelasting,ensureRulesReset,ensurePeriodV1,mergeDupCats,ensureInternalV1,ensureDesignV2,ensureP20]){try{f()}catch(e){console.error(e)}}
+  try{flush()}catch(e){console.error(e)}try{render()}catch(e){console.error(e)}
+  if(useRc)setTimeout(()=>openVaultPw(true),400)}
 function vaultSettings(){let h=`<h3 style="margin-top:22px">Versleuteling</h3>`;
   if(!vOK())return h+'<div class="note" style="margin-top:0">Versleuteling wordt op dit apparaat niet ondersteund.</div>';
   if(VAULT.on)return h+`<div class="item"><div class="ico">🔐</div><div class="grow" style="white-space:normal"><div class="t">End-to-end versleuteld</div><div class="s">Alleen apparaten met het kluiswachtwoord kunnen jullie gegevens lezen. Op de server staat alleen onleesbare tekst.</div></div></div>
