@@ -828,6 +828,7 @@ const markMain=()=>mark('main');
 const markMonth=m=>mark('tx-'+m);
 function refFor(k){return k==='samen'?db.doc('samen/main'):db.collection('data/users/'+me).doc(k)}
 const MAIN_COLS=['cats','assets','fixed','goals','trips'];
+let MAIN_OK=(()=>{try{const o=JSON.parse(localStorage.getItem('stuiver-lastmain')||'{}');return Object.values(o).some(a=>Array.isArray(a)&&a.length)}catch(e){return false}})();
 let LASTMAIN=(()=>{try{return JSON.parse(localStorage.getItem('stuiver-lastmain')||'{}')}catch(e){return{}}})();
 function rememberMain(d){const o={};MAIN_COLS.forEach(c=>{if(Array.isArray(d&&d[c]))o[c]=d[c].map(x=>x&&x.id).filter(Boolean)});LASTMAIN=o;try{localStorage.setItem('stuiver-lastmain',JSON.stringify(o))}catch(e){}}
 function mergeMain(local,srv){if(!srv||typeof srv!=='object')return local;const gone=Object.assign({},srv.gone||{},local.gone||{});const now=today();
@@ -1836,13 +1837,14 @@ function merge3Main(L,R){const B=BASE.main;if(!B||!R)return null;const out=Objec
   Object.keys(R).forEach(key=>{if(MAIN_COLS.includes(key)&&Array.isArray(R[key])){out[key]=merge3Items(L[key]||[],R[key],(B.c||{})[key]||{});return}
     if(!(key in L)){out[key]=R[key];return}if(hj(L[key])===(B.k||{})[key])out[key]=R[key]});
   MAIN_COLS.forEach(key=>{if(Array.isArray(L[key])&&!Array.isArray(R[key]))out[key]=L[key]});return out}
-function applyDoc(k,data){if(!data||dirty[k]||writing[k])return;
+function applyDoc(k,data){if(k==='main'&&data&&!MAIN_OK){delete dirty.main;saveDirty()}if(!data||dirty[k]||writing[k])return;if(k==='main')MAIN_OK=true;
   if(k==='main'){S=Object.assign(defaults(),clone(data));S.settings=Object.assign(defaults().settings,S.settings||{});migrateSettings();rememberMain(S);setBaseMain(clone(data))}
   else if(k==='samen')SAMEN=Object.assign(defSamen(),clone(data));
   else if(k.startsWith('tx-')){const m=k.slice(3),old=new Set((TX[m]||[]).map(t=>t.id));TX[m]=clone(data.items||[]).filter(t=>!DELETED.has(m+':'+t.id));setBaseTx(k,data.items||[]);
     if(SB.ready)TX[m].filter(t=>!old.has(t.id)&&t.by&&t.by!==SB.uid).slice(0,5).forEach(t=>notifyPartner(t))}}
 async function sbWrite(k){
   if(VAULT.on&&!VAULT.key)throw{code:'locked',message:'vergrendeld'};
+  if(k==='main'&&!MAIN_OK){const {data:r0}=await SB.c.from('docs').select('key').eq('household_id',SB.hid).eq('key','main').maybeSingle();if(r0)throw{code:'locked',message:'nog niet geladen'};MAIN_OK=true}
   let data=bodyFor(k);
   if(k.startsWith('tx-')){const m=k.slice(3);
     const {data:row0,error}=await SB.c.from('docs').select('data').eq('household_id',SB.hid).eq('key',k).maybeSingle();
@@ -2718,7 +2720,7 @@ const CNT={};function countUp(){if(window.matchMedia&&matchMedia('(prefers-reduc
 function hideSplash(){const sp=$('splash');if(sp&&!sp.classList.contains('out')){sp.classList.add('out');setTimeout(()=>sp.remove(),400)}}
 setTimeout(hideSplash,2500);
 /* ---------- updates ---------- */
-const APP_VN='11.9';const UPD_URL='https://raw.githubusercontent.com/thijsgame18-ui/stuiver/main/version.json';let UPD=null,updLast=0,updBusy=false;
+const APP_VN='11.9.1';const UPD_URL='https://raw.githubusercontent.com/thijsgame18-ui/stuiver/main/version.json';let UPD=null,updLast=0,updBusy=false;
 function myVC(){try{return window.Android&&Android.versionCode?Android.versionCode():0}catch(e){return 0}}
 async function checkUpdate(force){const vc=myVC();if(!vc)return;if(!force&&Date.now()-updLast<30*60e3)return;updLast=Date.now();
   try{const r=await fetch(UPD_URL+'?t='+Date.now(),{cache:'no-store'});if(!r.ok)return;const j=await r.json();
