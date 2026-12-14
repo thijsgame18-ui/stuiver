@@ -1866,7 +1866,7 @@ async function sbWrite(k){
 async function sbPull(first){
   const {data,error}=await SB.c.from('docs').select('key,data').eq('household_id',SB.hid);
   if(error)throw sbErr(error);
-  const vd=data.find(r=>r.key==='_vault');if(vd)await onVaultDoc(vd.data);else if(VAULT.on){VAULT.on=false}
+  const vd=data.find(r=>r.key==='_vault');if(vd)await onVaultDoc(vd.data);else if(VAULT.on||VAULT.key){vaultGone()}
   if(first&&!data.filter(r=>r.key!=='_vault').length){mark('main','samen',...Object.keys(TX).filter(m=>TX[m].length).map(m=>'tx-'+m));return}
   for(const r of data){if(r.key!=='_vault')await applyDocAny(r.key,r.data)}saveLocal();render();
 }
@@ -1879,6 +1879,7 @@ async function sbConnect(){
   bankStart();
   if(SB.chan)SB.c.removeChannel(SB.chan);
   SB.chan=SB.c.channel('hh-'+SB.hid).on('postgres_changes',{event:'*',schema:'public',table:'docs',filter:'household_id=eq.'+SB.hid},p=>{
+    if(p.eventType==='DELETE'){clearTimeout(SB._dt);SB._dt=setTimeout(()=>sbPull().catch(()=>{}),800);return}
     const r=p.new;if(r&&r.key){applyDocAny(r.key,r.data).then(()=>{saveLocal();render()})}}).subscribe();
   flush();render();
 }
@@ -2279,7 +2280,9 @@ async function vDec(d){return JSON.parse(td.decode(await crypto.subtle.decrypt({
 const vCacheKey=()=>'stuiver-hk-'+SB.hid;
 function vForget(){try{Object.keys(localStorage).filter(k=>k.startsWith('stuiver-hk-')).forEach(k=>localStorage.removeItem(k))}catch(e){}VAULT.key=null;VAULT.on=false;VAULT.doc=null}
 function recoveryCode(){const A='ABCDEFGHJKLMNPQRSTUVWXYZ23456789',b=rnd(20);let s='';for(let i=0;i<20;i++){s+=A[b[i]%A.length];if(i%4===3&&i<19)s+='-'}return s}
-async function onVaultDoc(d){VAULT.doc=d;VAULT.on=true;if(VAULT.key)return;
+function vaultGone(){VAULT.on=false;VAULT.key=null;VAULT.doc=null;try{Object.keys(localStorage).filter(k=>k.startsWith('stuiver-hk-')).forEach(k=>localStorage.removeItem(k))}catch(e){}
+  if(authMode==='vault'){$('auth').classList.remove('on');authMode='';sbPull().catch(()=>{})}}
+async function onVaultDoc(d){if(!d||!d.wp){vaultGone();return}VAULT.doc=d;VAULT.on=true;if(VAULT.key)return;
   const c=localStorage.getItem(vCacheKey());
   if(c){try{VAULT.key=await vImport(b64d(c));return}catch(e){}}
   showVaultUnlock()}
@@ -2306,9 +2309,21 @@ async function vUnlock(useRc){const d=VAULT.doc;if(!d)return;const b=$('vBtn');i
 function vaultSettings(){let h=`<h3 style="margin-top:22px">Versleuteling</h3>`;
   if(!vOK())return h+'<div class="note" style="margin-top:0">Versleuteling wordt op dit apparaat niet ondersteund.</div>';
   if(VAULT.on)return h+`<div class="item"><div class="ico">🔐</div><div class="grow" style="white-space:normal"><div class="t">End-to-end versleuteld</div><div class="s">Alleen apparaten met het kluiswachtwoord kunnen jullie gegevens lezen. Op de server staat alleen onleesbare tekst.</div></div></div>
-    <div class="btnrow"><button class="outline" onclick="openVaultPw()">Kluiswachtwoord wijzigen</button><button class="outline" onclick="newRecovery()">Nieuwe herstelcode</button></div>`;
+    <div class="btnrow"><button class="outline" onclick="openVaultPw()">Kluiswachtwoord wijzigen</button><button class="outline" onclick="newRecovery()">Nieuwe herstelcode</button></div>
+    <button class="ghost" style="width:100%;margin-top:6px;color:var(--bad)" onclick="openVaultOff()">Versleuteling uitzetten</button>`;
   return h+`<div class="note" style="margin-top:0">Versleutel jullie gegevens met een kluiswachtwoord dat alleen jullie weten. Dan kan niemand anders ze lezen, ook niet via het Supabase-dashboard.</div>
     <button class="btn" style="width:100%;margin-top:8px" onclick="openVaultSetup()">🔐 Versleuteling aanzetten</button>`}
+function openVaultOff(){openSheet(`<h3>Versleuteling uitzetten?</h3><p class="s">Daarna is er geen kluiswachtwoord meer. Elk apparaat opent Stuiver gewoon met inloggen.</p>
+  <div class="note">Jullie gegevens staan dan leesbaar op de server, voor wie toegang heeft tot jullie Supabase-account. Je kunt de versleuteling later altijd weer aanzetten.</div>
+  <div class="err" id="voErr" style="color:var(--bad);font-size:14px;margin-top:8px"></div><div class="actions"><button class="ghost" onclick="closeSheet()">Annuleren</button><button class="btn" style="background:var(--bad)" onclick="doVaultOff()">Uitzetten</button></div>`)}
+async function doVaultOff(){if(!VAULT.key){$('voErr').textContent='De sleutel staat niet op dit apparaat.';return}
+  try{setSync('','Ontsleutelen…');await safetyBackup();try{await flush()}catch(e){}
+    const {data:rows,error}=await SB.c.from('docs').select('key,data').eq('household_id',SB.hid);if(error)throw error;
+    for(const r of rows){if(r.key==='_vault'||!r.data||!r.data.enc)continue;const d=await vDec(r.data);if(r.key.startsWith('tx-'))d.ep=SB.epoch||0;
+      const {error:e2}=await SB.c.from('docs').upsert({household_id:SB.hid,key:r.key,data:d,updated_by:SB.uid,updated_at:new Date().toISOString()},{onConflict:'household_id,key'});if(e2)throw e2}
+    const {error:e3}=await SB.c.from('docs').delete().eq('household_id',SB.hid).eq('key','_vault');if(e3)throw e3;
+    vaultGone();closeSheet();setSync('ok','Gesynchroniseerd');toast('Versleuteling staat uit');render()}
+  catch(e){setSync('err','Niet gelukt');$('voErr').textContent='Niet gelukt: '+(e.message||e)}}
 function openVaultSetup(){openSheet(`<h3>Versleuteling aanzetten</h3>
   <p class="s">Kies een kluiswachtwoord. Je vrouw vult dit één keer in op haar telefoon. <b>Ben je het kwijt én de herstelcode ook, dan zijn de gegevens niet meer te openen.</b> Niemand kan ze dan herstellen, ook ik niet.</p>
   <label>Kluiswachtwoord (minstens 10 tekens)</label><input id="vs1" type="password" autocomplete="new-password">
@@ -2703,7 +2718,7 @@ const CNT={};function countUp(){if(window.matchMedia&&matchMedia('(prefers-reduc
 function hideSplash(){const sp=$('splash');if(sp&&!sp.classList.contains('out')){sp.classList.add('out');setTimeout(()=>sp.remove(),400)}}
 setTimeout(hideSplash,2500);
 /* ---------- updates ---------- */
-const APP_VN='11.8';const UPD_URL='https://raw.githubusercontent.com/thijsgame18-ui/stuiver/main/version.json';let UPD=null,updLast=0,updBusy=false;
+const APP_VN='11.9';const UPD_URL='https://raw.githubusercontent.com/thijsgame18-ui/stuiver/main/version.json';let UPD=null,updLast=0,updBusy=false;
 function myVC(){try{return window.Android&&Android.versionCode?Android.versionCode():0}catch(e){return 0}}
 async function checkUpdate(force){const vc=myVC();if(!vc)return;if(!force&&Date.now()-updLast<30*60e3)return;updLast=Date.now();
   try{const r=await fetch(UPD_URL+'?t='+Date.now(),{cache:'no-store'});if(!r.ok)return;const j=await r.json();
